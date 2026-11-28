@@ -28,6 +28,7 @@ router.get("/:userId", protect, async (req, res) => {
 
     res.json(messages);
   } catch (error) {
+    console.error("LOAD MESSAGES ERROR:", error);
     res.status(500).json({ message: "Could not load messages" });
   }
 });
@@ -56,6 +57,7 @@ router.post("/", protect, async (req, res) => {
 
     res.status(201).json(populatedMessage);
   } catch (error) {
+    console.error("SEND MESSAGE ERROR:", error);
     res.status(500).json({ message: "Could not send message" });
   }
 });
