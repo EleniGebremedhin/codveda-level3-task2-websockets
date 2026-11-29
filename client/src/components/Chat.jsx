@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Send, LogOut, MessageCircle } from "lucide-react";
 import api from "../services/api";
 import connectSocket from "../services/socket";
@@ -11,6 +11,11 @@ function Chat({ user, token, onLogout }) {
   const [socket, setSocket] = useState(null);
   const [notifications, setNotifications] = useState({});
 
+  // Keep track of the currently selected contact
+  const selectedUserRef = useRef(selectedUser);
+  selectedUserRef.current = selectedUser;
+
+  // Load contacts and establish one socket connection
   useEffect(() => {
     api
       .get("/users")
@@ -24,36 +29,41 @@ function Chat({ user, token, onLogout }) {
         setUsers(formattedUsers);
       })
       .catch((err) => console.error("Could not load users:", err));
+
     const newSocket = connectSocket(token);
     setSocket(newSocket);
 
+    // Listen for incoming and outgoing messages
     newSocket.on("new-message", (newMessage) => {
-      setMessages((previous) => {
-        const exists = previous.some((item) => item._id === newMessage._id);
+      const senderId = String(newMessage.sender?._id || newMessage.sender);
 
-        if (exists) return previous;
+      const receiverId = String(
+        newMessage.receiver?._id || newMessage.receiver,
+      );
 
-        if (
-          selectedUser &&
-          (newMessage.sender?._id === selectedUser._id ||
-            newMessage.receiver?._id === selectedUser._id)
-        ) {
+      const currentUserId = String(user._id || user.id);
+
+      const contactId = senderId === currentUserId ? receiverId : senderId;
+
+      const currentContactId = String(selectedUserRef.current?._id || "");
+
+      if (contactId === currentContactId) {
+        setMessages((previous) => {
+          const exists = previous.some((item) => item?._id === newMessage._id);
+
+          if (exists) return previous;
+
           return [...previous, newMessage];
-        }
-
-        return previous;
-      });
-
-      const senderId = newMessage.sender?._id;
-
-      if (senderId && senderId !== selectedUser?._id) {
+        });
+      } else {
         setNotifications((previous) => ({
           ...previous,
-          [senderId]: (previous[senderId] || 0) + 1,
+          [contactId]: (previous[contactId] || 0) + 1,
         }));
       }
     });
 
+    // Listen for online/offline status changes
     newSocket.on("user-status", ({ userId, isOnline }) => {
       setUsers((previous) =>
         previous.map((item) =>
@@ -65,25 +75,41 @@ function Chat({ user, token, onLogout }) {
     return () => {
       newSocket.disconnect();
     };
-  }, [token, selectedUser]);
+  }, [token, user._id, user.id]);
 
+  // Load conversation when selecting a contact
   useEffect(() => {
     if (!selectedUser) {
       setMessages([]);
       return;
     }
 
+    let active = true;
+
+    setMessages([]);
+
     api
       .get(`/messages/${selectedUser._id}`)
-      .then((res) => setMessages(res.data))
-      .catch((err) => console.error("Could not load messages:", err));
+      .then((res) => {
+        if (active) {
+          setMessages(res.data);
+        }
+      })
+      .catch((err) => {
+        console.error("Could not load messages:", err);
+      });
 
     setNotifications((previous) => ({
       ...previous,
       [selectedUser._id]: 0,
     }));
+
+    return () => {
+      active = false;
+    };
   }, [selectedUser]);
 
+  // Send a message
   const sendMessage = (e) => {
     e.preventDefault();
 
@@ -101,7 +127,6 @@ function Chat({ user, token, onLogout }) {
           return;
         }
 
-        setMessages((previous) => [...previous, response.message]);
         setMessage("");
       },
     );
@@ -121,6 +146,7 @@ function Chat({ user, token, onLogout }) {
             <h2>Connectly</h2>
             <p>Real-time messaging</p>
           </div>
+
           <button className="logout-button" onClick={onLogout}>
             <LogOut size={19} />
           </button>
@@ -128,6 +154,7 @@ function Chat({ user, token, onLogout }) {
 
         <div className="profile">
           <div className="avatar">{user.username[0].toUpperCase()}</div>
+
           <div>
             <strong>{user.username}</strong>
             <p>You are online</p>
@@ -151,6 +178,7 @@ function Chat({ user, token, onLogout }) {
             >
               <div className="avatar small">
                 {contact.username?.[0]?.toUpperCase() || "?"}
+
                 <span
                   className={contact.isOnline ? "online-dot" : "offline-dot"}
                 />
@@ -178,6 +206,7 @@ function Chat({ user, token, onLogout }) {
               <div className="avatar">
                 {selectedUser.username[0].toUpperCase()}
               </div>
+
               <div>
                 <strong>{selectedUser.username}</strong>
                 <p>{selectedUser.isOnline ? "Online" : "Offline"}</p>
@@ -193,8 +222,10 @@ function Chat({ user, token, onLogout }) {
                 </div>
               ) : (
                 messages.filter(Boolean).map((msg, index) => {
-                  const senderId = msg.sender?._id || msg.sender;
-                  const currentUserId = user._id || user.id;
+                  const senderId = String(msg.sender?._id || msg.sender);
+
+                  const currentUserId = String(user._id || user.id);
+
                   const isMine = senderId === currentUserId;
 
                   return (
@@ -219,6 +250,7 @@ function Chat({ user, token, onLogout }) {
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
               />
+
               <button type="submit" disabled={!message.trim()}>
                 <Send size={19} />
               </button>
